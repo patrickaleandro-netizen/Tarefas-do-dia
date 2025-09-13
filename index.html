@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+  <title>Lista de Tarefas</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0d6efd">
+  
+  <!-- Manifest PWA -->
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" sizes="192x192" href="icons/icon-192.png">
+  <link rel="icon" sizes="512x512" href="icons/icon-512.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+  <style>
+    body { background-color: #f8f9fa; }
+    .tarefa-concluida { text-decoration: line-through; color: gray; }
+    .card { margin: 10px 0; }
+    #barraProgresso { transition: width 0.6s ease-in-out; }
+    .progresso-completo { animation: brilho 1.5s infinite alternate; }
+    @keyframes brilho {
+      from { box-shadow: 0 0 10px rgba(255, 215, 0, 0.6); }
+      to   { box-shadow: 0 0 20px rgba(255, 215, 0, 1); }
+    }
+    #toastContainer {
+      position: fixed;
+      top: 1rem;
+      right: 1rem;
+      z-index: 2000;
+    }
+    </style>
+</head>
+<body class="container mt-5">
+  
+  <!-- 🚀 O restante do seu HTML + JS (igual já fizemos antes) -->
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+  <!-- Registro do service worker -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('service-worker.js')
+        .then(() => console.log("✅ Service Worker registrado"))
+        .catch(err => console.error("Erro no Service Worker:", err));
+    }
+  </script>
+</body>
+</html>
+  </style>
+</head>
+<body class="container mt-5">
+
+  <h2 class="mb-2">
+    📝 Lista de Tarefas 
+    <span id="contadorTotal" class="badge bg-dark">0</span>
+  </h2>
+
+  <!-- Barra de progresso -->
+  <div class="progress mb-2" style="height: 25px;">
+    <div id="barraProgresso" class="progress-bar progress-bar-striped" role="progressbar" style="width: 0%">0%</div>
+  </div>
+  <p id="textoProgresso" class="text-muted mb-4">Você concluiu 0 de 0 tarefas</p>
+
+  <!-- Campo de nova tarefa -->
+  <div class="d-flex mb-3 align-items-center">
+    <input type="text" id="novaTarefa" class="form-control" placeholder="Nova tarefa">
+    <input type="date" id="prazoTarefa" class="form-control ms-2">
+    <input type="time" id="horaTarefa" class="form-control ms-2">
+    <select id="recorrenciaTarefa" class="form-select ms-2">
+      <option value="nenhuma">Nenhuma</option>
+      <option value="diaria">Diária</option>
+      <option value="semanal">Semanal</option>
+      <option value="mensal">Mensal</option>
+    </select>
+    <div class="form-check ms-2">
+      <input type="checkbox" id="vibrarTarefa" class="form-check-input">
+      <label for="vibrarTarefa" class="form-check-label">📳</label>
+    </div>
+    <button id="btnAdicionar" class="btn btn-primary ms-2">Adicionar</button>
+  </div>
+
+  <h4>
+    Hoje <span id="contadorHoje" class="badge bg-primary">0</span>
+  </h4>
+  <div id="listaHoje"></div>
+
+  <h4 class="mt-4 d-flex justify-content-between align-items-center">
+    <span>Concluídas <span id="contadorConcluidas" class="badge bg-success">0</span></span>
+    <button id="btnLimparConcluidas" class="btn btn-outline-danger btn-sm">🧹 Limpar todas</button>
+  </h4>
+  <div id="listaConcluidas"></div>
+
+  <!-- Modal de Edição -->
+  <div class="modal fade" id="modalEditar" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title">Editar Tarefa</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="editarIndex">
+          <div class="mb-2">
+            <label class="form-label">Nome</label>
+            <input type="text" id="editarNome" class="form-control">
+          </div>
+          <div class="mb-2">
+            <label class="form-label">Data</label>
+            <input type="date" id="editarPrazo" class="form-control">
+          </div>
+          <div class="mb-2">
+            <label class="form-label">Hora</label>
+            <input type="time" id="editarHora" class="form-control">
+          </div>
+          <div class="mb-2">
+            <label class="form-label">Recorrência</label>
+            <select id="editarRecorrencia" class="form-select">
+              <option value="nenhuma">Nenhuma</option>
+              <option value="diaria">Diária</option>
+              <option value="semanal">Semanal</option>
+              <option value="mensal">Mensal</option>
+            </select>
+          </div>
+          <div class="form-check">
+            <input type="checkbox" id="editarVibrar" class="form-check-input">
+            <label for="editarVibrar" class="form-check-label">Vibrar 📳</label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button class="btn btn-success" id="btnSalvarEdicao">Salvar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Container de toasts -->
+  <div id="toastContainer"></div>
+
+  <!-- Modal de confirmação -->
+  <div class="modal fade" id="modalConfirmar" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title">Confirmar ação</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          Tem certeza que deseja apagar todas as tarefas concluídas?
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button type="button" id="confirmarLimpar" class="btn btn-danger">Sim, apagar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+  <script>
+    let tarefas = JSON.parse(localStorage.getItem("tarefas")) || [];
+
+    function salvar() {
+      localStorage.setItem("tarefas", JSON.stringify(tarefas));
+      renderizar();
+    }
+
+    function adicionarTarefa() {
+      const nome = document.getElementById("novaTarefa").value.trim();
+      const prazo = document.getElementById("prazoTarefa").value;
+      const hora = document.getElementById("horaTarefa").value;
+      const recorrencia = document.getElementById("recorrenciaTarefa").value;
+      const vibrar = document.getElementById("vibrarTarefa").checked;
+
+      if (nome) {
+        tarefas.push({ nome, concluida: false, prazo, hora, recorrencia, vibrar,
+          alarme10minTocado: false, alarmeTocado: false });
+        salvar();
+        document.getElementById("novaTarefa").value = "";
+        document.getElementById("prazoTarefa").value = "";
+        document.getElementById("horaTarefa").value = "";
+        document.getElementById("recorrenciaTarefa").value = "nenhuma";
+        document.getElementById("vibrarTarefa").checked = false;
+      }
+    }
+
+    function concluirTarefa(i) {
+      let tarefa = tarefas[i];
+      tarefa.concluida = true;
+
+      if (tarefa.recorrencia !== "nenhuma" && tarefa.prazo) {
+        let prazoDataHora = new Date(`${tarefa.prazo}T${tarefa.hora || "00:00"}`);
+        if (tarefa.recorrencia === "diaria") prazoDataHora.setDate(prazoDataHora.getDate() + 1);
+        if (tarefa.recorrencia === "semanal") prazoDataHora.setDate(prazoDataHora.getDate() + 7);
+        if (tarefa.recorrencia === "mensal") prazoDataHora.setMonth(prazoDataHora.getMonth() + 1);
+
+        tarefas.push({
+          nome: tarefa.nome, concluida: false,
+          prazo: prazoDataHora.toISOString().split("T")[0],
+          hora: prazoDataHora.toTimeString().slice(0,5),
+          recorrencia: tarefa.recorrencia, vibrar: tarefa.vibrar,
+          alarme10minTocado: false, alarmeTocado: false
+        });
+      }
+      salvar();
+    }
+
+    function apagarTarefa(i) {
+      tarefas.splice(i, 1);
+      salvar();
+    }
+
+    function editarTarefa(i) {
+      const t = tarefas[i];
+      document.getElementById("editarIndex").value = i;
+      document.getElementById("editarNome").value = t.nome;
+      document.getElementById("editarPrazo").value = t.prazo || "";
+      document.getElementById("editarHora").value = t.hora || "";
+      document.getElementById("editarRecorrencia").value = t.recorrencia || "nenhuma";
+      document.getElementById("editarVibrar").checked = t.vibrar || false;
+      new bootstrap.Modal(document.getElementById("modalEditar")).show();
+    }
+
+    document.getElementById("btnSalvarEdicao").addEventListener("click", () => {
+      const i = document.getElementById("editarIndex").value;
+      tarefas[i].nome = document.getElementById("editarNome").value.trim();
+      tarefas[i].prazo = document.getElementById("editarPrazo").value;
+      tarefas[i].hora = document.getElementById("editarHora").value;
+      tarefas[i].recorrencia = document.getElementById("editarRecorrencia").value;
+      tarefas[i].vibrar = document.getElementById("editarVibrar").checked;
+      salvar();
+      bootstrap.Modal.getInstance(document.getElementById("modalEditar")).hide();
+    });
+
+    function limparConcluidas() {
+      tarefas = tarefas.filter(t => !t.concluida);
+      salvar();
+    }
+
+    function lancarConfetes() {
+      let duracao = 2 * 1000, fim = Date.now() + duracao;
+      (function frame() {
+        confetti({ particleCount: 5, angle: 60, spread: 55, origin: { x: 0 } });
+        confetti({ particleCount: 5, angle: 120, spread: 55, origin: { x: 1 } });
+        if (Date.now() < fim) requestAnimationFrame(frame);
+      })();
+    }
+
+    function mostrarToast(mensagem, tipo = "info", fixo = false) {
+      const cores = { info: "bg-primary text-white", sucesso: "bg-success text-white",
+        alerta: "bg-warning text-dark", erro: "bg-danger text-white" };
+
+      const toast = document.createElement("div");
+      toast.className = `toast align-items-center ${cores[tipo]} border-0 mb-2 shadow-lg`;
+      toast.innerHTML = `
+        <div class="d-flex">
+          <div class="toast-body fw-bold fs-6">${mensagem}</div>
+          <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+        </div>`;
+      document.getElementById("toastContainer").appendChild(toast);
+      const bsToast = new bootstrap.Toast(toast, fixo ? { autohide: false } : { delay: 5000 });
+      bsToast.show();
+      toast.addEventListener("hidden.bs.toast", () => toast.remove());
+    }
+
+    function verificarAlarmes() {
+      const agora = new Date();
+      tarefas.forEach((t, i) => {
+        if (!t.concluida && t.prazo && t.hora) {
+          const dataHora = new Date(`${t.prazo}T${t.hora}`);
+
+          if (!t.alarme10minTocado && dataHora - agora <= 10*60*1000 && dataHora - agora > 0) {
+            mostrarToast(`⏰ Faltam 10 minutos para "${t.nome}"`, "alerta");
+            new Audio("https://assets.mixkit.co/sfx/download/mixkit-bell-notification-933.wav").play();
+            t.alarme10minTocado = true; salvar();
+          }
+
+          if (!t.alarmeTocado && agora >= dataHora) {
+            mostrarToast(`🎉 Hora da tarefa: "${t.nome}"`, "sucesso", true);
+            new Audio("https://assets.mixkit.co/sfx/download/mixkit-success-bell-677.wav").play();
+            lancarConfetes();
+            if (t.vibrar && navigator.vibrate) navigator.vibrate([500,200,500]);
+            t.alarmeTocado = true; salvar();
+          }
+        }
+      });
+    }
+
+    function renderizar() {
+      const listaHoje = document.getElementById("listaHoje");
+      const listaConcluidas = document.getElementById("listaConcluidas");
+      listaHoje.innerHTML = ""; listaConcluidas.innerHTML = "";
+
+      let qtdHoje=0, qtdConcluidas=0;
+      tarefas.forEach((t,i) => {
+        const card=document.createElement("div");
+        card.className="card p-2 d-flex flex-row justify-content-between align-items-center";
+        const nome=document.createElement("span");
+        nome.textContent = t.nome + (t.prazo ? ` (${t.prazo} ${t.hora||""})` : "") +
+                           (t.recorrencia!=="nenhuma" ? ` 🔁${t.recorrencia}`:"") +
+                           (t.vibrar ? " 📳" : "");
+        if (t.concluida) nome.classList.add("tarefa-concluida");
+        const botoes=document.createElement("div");
+
+        if (!t.concluida) {
+          const btnConcluir=document.createElement("button");
+          btnConcluir.className="btn btn-success btn-sm me-2";
+          btnConcluir.textContent="✔️ Concluir";
+          btnConcluir.onclick=()=>concluirTarefa(i);
+          botoes.appendChild(btnConcluir);
+
+          const btnEditar=document.createElement("button");
+          btnEditar.className="btn btn-warning btn-sm me-2";
+          btnEditar.textContent="✏️ Editar";
+          btnEditar.onclick=()=>editarTarefa(i);
+          botoes.appendChild(btnEditar);
+
+          qtdHoje++;
+        } else qtdConcluidas++;
+
+        const btnApagar=document.createElement("button");
+        btnApagar.className="btn btn-danger btn-sm";
+        btnApagar.textContent="🗑️ Apagar";
+        btnApagar.onclick=()=>apagarTarefa(i);
+        botoes.appendChild(btnApagar);
+
+        card.appendChild(nome); card.appendChild(botoes);
+        if (t.concluida) listaConcluidas.appendChild(card); else listaHoje.appendChild(card);
+      });
+
+      const total=qtdHoje+qtdConcluidas;
+      document.getElementById("contadorHoje").textContent=qtdHoje;
+      document.getElementById("contadorConcluidas").textContent=qtdConcluidas;
+      document.getElementById("contadorTotal").textContent=total;
+
+      const barra=document.getElementById("barraProgresso");
+      let percentual=total>0?Math.round((qtdConcluidas/total)*100):0;
+      barra.style.width=percentual+"%"; barra.textContent=percentual+"%";
+      barra.className="progress-bar progress-bar-striped";
+      if (percentual<=30) barra.classList.add("bg-danger");
+      else if (percentual<=70) barra.classList.add("bg-warning");
+      else barra.classList.add("bg-success");
+      if (percentual===100 && total>0) barra.classList.add("progresso-completo");
+      let msg=""; if (percentual===100&&total>0) msg="🏆 Parabéns, missão cumprida!";
+      else if (percentual>70) msg="🔥 Tá mandando muito bem!";
+      else if (percentual>30) msg="⚡ Quase lá, continue assim!"; else msg="💪 Tá no começo, bora lá!";
+      document.getElementById("textoProgresso").textContent=`Você concluiu ${qtdConcluidas} de ${total} tarefas. ${msg}`;
+    }
+
+    document.getElementById("btnAdicionar").addEventListener("click", adicionarTarefa);
+    document.getElementById("novaTarefa").addEventListener("keypress", e => { if (e.key==="Enter") adicionarTarefa(); });
+    document.getElementById("btnLimparConcluidas").addEventListener("click", () => {
+      new bootstrap.Modal(document.getElementById("modalConfirmar")).show();
+    });
+    document.getElementById("confirmarLimpar").addEventListener("click", () => {
+      limparConcluidas();
+      bootstrap.Modal.getInstance(document.getElementById("modalConfirmar")).hide();
+    });
+
+    renderizar();
+    setInterval(verificarAlarmes, 10000);
+  </script>
+</body>
+</html>
